@@ -77,6 +77,7 @@ public class AnodehMessagingService extends FirebaseMessagingService {
                 .setVibrate(new long[]{0, 900, 700, 900, 700, 900})
                 .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
+                .addAction(android.R.drawable.sym_call_incoming, video ? "📹 Answer" : "📞 Answer", pi)
                 .setAutoCancel(true)
                 .setOngoing(true)
                 .setTimeoutAfter(45000)

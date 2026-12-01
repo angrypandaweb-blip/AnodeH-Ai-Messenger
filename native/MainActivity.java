@@ -45,6 +45,30 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 41);
         }
+        askFullScreen();
+    }
+
+    /** Android 14+: incoming calls only pop up over the lock screen if "full screen notifications" is allowed for AnodeH. */
+    private void askFullScreen() {
+        if (Build.VERSION.SDK_INT < 34) return;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm.canUseFullScreenIntent()) return;
+        android.content.SharedPreferences sp = getSharedPreferences("anodeh", MODE_PRIVATE);
+        int asked = sp.getInt("fsAsked", 0);
+        if (asked >= 3) return;
+        sp.edit().putInt("fsAsked", asked + 1).apply();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Show incoming calls")
+                .setMessage("So AnodeH calls pop up on your screen (even when it's locked), allow \"full screen notifications\" on the next page.")
+                .setPositiveButton("Allow", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                    }
+                })
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     @Override
