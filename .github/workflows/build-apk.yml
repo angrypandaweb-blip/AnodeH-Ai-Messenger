@@ -14,8 +14,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - run: npm install
+     
+           - run: npm install
       - run: npm run setup
       - name: Build APK
         working-directory: android
