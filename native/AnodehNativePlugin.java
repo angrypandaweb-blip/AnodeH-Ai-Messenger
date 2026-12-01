@@ -1,6 +1,8 @@
 package com.anodeh.messenger;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -24,6 +26,9 @@ public class AnodehNativePlugin extends Plugin {
 
     private AudioManager audio;
     private PowerManager.WakeLock proximity;
+    private boolean inCall = false;
+    private boolean wantSpeaker = false;
+    private Object deviceListener;
 
     @Override
     public void load() {
@@ -34,8 +39,14 @@ public class AnodehNativePlugin extends Plugin {
     public void startCall(PluginCall call) {
         boolean video = Boolean.TRUE.equals(call.getBoolean("video", false));
         getActivity().runOnUiThread(() -> {
+            inCall = true;
+            wantSpeaker = video;
             audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
             route(video);
+            watchDevice();
+            // The browser engine sometimes switches to the speaker when the call audio starts: put our choice back.
+            android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            for (long d : new long[]{600, 1500, 3000, 6000}) h.postDelayed(() -> { if (inCall) route(wantSpeaker); }, d);
             call.resolve();
         });
     }
@@ -43,12 +54,45 @@ public class AnodehNativePlugin extends Plugin {
     @PluginMethod
     public void setSpeaker(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
-        getActivity().runOnUiThread(() -> { route(on); call.resolve(); });
+        getActivity().runOnUiThread(() -> { wantSpeaker = on; if (inCall && audio.getMode() != AudioManager.MODE_IN_COMMUNICATION) audio.setMode(AudioManager.MODE_IN_COMMUNICATION); route(on); call.resolve(); });
     }
 
     @PluginMethod
     public void endCall(PluginCall call) {
         getActivity().runOnUiThread(() -> { stopCall(); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null) { call.reject("no url"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { i.setPackage("com.android.chrome"); getContext().startActivity(i); }
+            catch (Exception noChrome) { i.setPackage(null); getContext().startActivity(i); }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Could not open the browser");
+        }
+    }
+
+    private void watchDevice() {
+        if (Build.VERSION.SDK_INT < 31 || deviceListener != null) return;
+        AudioManager.OnCommunicationDeviceChangedListener l = device -> {
+            if (!inCall || device == null) return;
+            boolean isSpk = device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            if (isSpk != wantSpeaker) route(wantSpeaker);
+        };
+        audio.addOnCommunicationDeviceChangedListener(getContext().getMainExecutor(), l);
+        deviceListener = l;
+    }
+
+    private void unwatchDevice() {
+        if (Build.VERSION.SDK_INT >= 31 && deviceListener != null) {
+            audio.removeOnCommunicationDeviceChangedListener((AudioManager.OnCommunicationDeviceChangedListener) deviceListener);
+        }
+        deviceListener = null;
     }
 
     @PluginMethod
@@ -126,6 +170,8 @@ public class AnodehNativePlugin extends Plugin {
     }
 
     private void stopCall() {
+        inCall = false;
+        unwatchDevice();
         try {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice(); else speakerOld(false);
             audio.setMode(AudioManager.MODE_NORMAL);
