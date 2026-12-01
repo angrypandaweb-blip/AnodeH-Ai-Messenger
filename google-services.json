@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "607242075559",
+    "project_id": "anodeh-ai-messenger",
+    "storage_bucket": "anodeh-ai-messenger.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:607242075559:android:ae1bddaeb87824fd794a82",
+        "android_client_info": {
+          "package_name": "com.anodeh.messenger"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "607242075559-b1i83mekjjibv1f7ljq697pmgpd51u5t.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAIAjstgXbEzeRN2Epcm545d8S-_ZA31Zk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "607242075559-b1i83mekjjibv1f7ljq697pmgpd51u5t.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
