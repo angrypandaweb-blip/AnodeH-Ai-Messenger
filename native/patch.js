@@ -4,12 +4,30 @@ const root = path.join(__dirname, '..');
 const javaDir = path.join(root, 'android/app/src/main/java/com/anodeh/messenger');
 if (!fs.existsSync(path.join(root, 'android'))) { console.error('Run "npx cap add android" first.'); process.exit(1); }
 fs.mkdirSync(javaDir, { recursive: true });
-for (const f of ['MainActivity.java', 'AnodehNativePlugin.java']) fs.copyFileSync(path.join(__dirname, f), path.join(javaDir, f));
+for (const f of ['MainActivity.java', 'AnodehNativePlugin.java', 'AnodehMessagingService.java']) fs.copyFileSync(path.join(__dirname, f), path.join(javaDir, f));
 const mf = path.join(root, 'android/app/src/main/AndroidManifest.xml');
 let xml = fs.readFileSync(mf, 'utf8');
-const perms = ['RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH_CONNECT', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'USE_BIOMETRIC', 'ACCESS_NETWORK_STATE'];
+const perms = ['USE_FULL_SCREEN_INTENT', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH_CONNECT', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'USE_BIOMETRIC', 'ACCESS_NETWORK_STATE'];
 const add = perms.filter(p => !xml.includes('android.permission.' + p)).map(p => `    <uses-permission android:name="android.permission.${p}" />`).join('\n');
 if (add) xml = xml.replace('</manifest>', add + '\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>');
+if (!xml.includes('android.intent.action.SEND"')) {
+  xml = xml.replace(/(<activity[^>]*MainActivity[\s\S]*?)(<\/activity>)/, (m, a, b) => a + `
+            <intent-filter android:label="AnodeH">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter android:label="AnodeH">
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        ` + b);
+}
 if (!xml.includes('android:scheme="anodeh"')) {
   xml = xml.replace(/(<activity[^>]*MainActivity[\s\S]*?)(<\/activity>)/, (m, a, b) => a + `
             <intent-filter>
@@ -21,15 +39,38 @@ if (!xml.includes('android:scheme="anodeh"')) {
         ` + b);
   if (!/launchMode=/.test(xml)) xml = xml.replace(/(<activity[^>]*?android:name="\.?MainActivity")/, '$1 android:launchMode="singleTask"');
 }
+if (!xml.includes('AnodehMessagingService')) {
+  xml = xml.replace('</application>', `    <service android:name=".AnodehMessagingService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+    </application>`);
+}
 fs.writeFileSync(mf, xml);
-// App icon from the AnodeH logo
-const icon = path.join(__dirname, 'icon-512.png');
-if (fs.existsSync(icon)) {
-  const res = path.join(root, 'android/app/src/main/res');
-  for (const d of fs.readdirSync(res).filter(d => d.startsWith('mipmap-') && !d.includes('anydpi'))) {
-    for (const n of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
-      const t = path.join(res, d, n); if (fs.existsSync(t)) fs.copyFileSync(icon, t);
-    }
+// Firebase push (incoming-call ringing): config file + library
+const gs = path.join(root, 'google-services.json');
+if (fs.existsSync(gs)) fs.copyFileSync(gs, path.join(root, 'android/app/google-services.json'));
+else console.warn('google-services.json not found: calls will not ring when the app is closed.');
+const bg = path.join(root, 'android/app/build.gradle');
+let g = fs.readFileSync(bg, 'utf8');
+if (!g.includes('firebase-messaging')) {
+  g = g.replace(/dependencies\s*\{/, "dependencies {\n    implementation platform('com.google.firebase:firebase-bom:33.7.0')\n    implementation 'com.google.firebase:firebase-messaging'\n");
+  fs.writeFileSync(bg, g);
+}
+// App icon (adaptive icon with background, foreground and themed monochrome layers)
+const icons = path.join(__dirname, 'icons');
+const res = path.join(root, 'android/app/src/main/res');
+if (fs.existsSync(icons)) {
+  for (const d of fs.readdirSync(icons)) {
+    fs.mkdirSync(path.join(res, d), { recursive: true });
+    for (const f of fs.readdirSync(path.join(icons, d))) fs.copyFileSync(path.join(icons, d, f), path.join(res, d, f));
   }
+  const xmlIcon = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@mipmap/ic_launcher_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />\n</adaptive-icon>\n';
+  const any = path.join(res, 'mipmap-anydpi-v26');
+  fs.mkdirSync(any, { recursive: true });
+  fs.writeFileSync(path.join(any, 'ic_launcher.xml'), xmlIcon);
+  fs.writeFileSync(path.join(any, 'ic_launcher_round.xml'), xmlIcon);
+  // the old background colour resource may be referenced elsewhere: keep it dark
+  const bgv = path.join(res, 'values/ic_launcher_background.xml');
+  if (fs.existsSync(bgv)) fs.writeFileSync(bgv, '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0F14</color>\n</resources>\n');
 }
 console.log('AnodeH native code and permissions added.');

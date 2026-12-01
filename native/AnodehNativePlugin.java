@@ -63,6 +63,23 @@ public class AnodehNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getPushToken(PluginCall call) {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnCompleteListener(task -> {
+                if (task.isSuccessful() && task.getResult() != null) {
+                    JSObject r = new JSObject();
+                    r.put("token", task.getResult());
+                    call.resolve(r);
+                } else {
+                    call.reject("No push token");
+                }
+            });
+        } catch (Throwable e) {
+            call.reject("Push not set up (google-services.json missing)");
+        }
+    }
+
+    @PluginMethod
     public void openUrl(PluginCall call) {
         String url = call.getString("url");
         if (url == null) { call.reject("no url"); return; }
