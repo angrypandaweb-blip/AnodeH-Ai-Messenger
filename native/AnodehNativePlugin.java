@@ -62,7 +62,7 @@ public class AnodehNativePlugin extends Plugin {
                     sosPlayer.setAudioAttributes(new android.media.AudioAttributes.Builder()
                             .setUsage(android.media.AudioAttributes.USAGE_ALARM)
                             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-                    sosPlayer.setDataSource(ctx, AnodehMessagingService.alarmUri());
+                    sosPlayer.setDataSource(ctx, AnodehMessagingService.sirenUri(ctx));
                     sosPlayer.setLooping(true);
                     sosPlayer.prepare();
                     sosPlayer.start();
