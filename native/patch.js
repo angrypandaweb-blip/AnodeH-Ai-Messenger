@@ -96,4 +96,28 @@ if (fs.existsSync(icons)) {
   const bgv = path.join(res, 'values/ic_launcher_background.xml');
   if (fs.existsSync(bgv)) fs.writeFileSync(bgv, '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0B0F14</color>\n</resources>\n');
 }
+
+// Release builds for Google Play: sign with the upload key from GitHub secrets, and number each version
+{
+  const bgp = path.join(root, 'android/app/build.gradle');
+  let gr = fs.readFileSync(bgp, 'utf8');
+  if (!gr.includes('ANODEH_KEYSTORE')) {
+    gr = gr.replace(/android\s*\{/, `android {
+    signingConfigs {
+        release {
+            if (System.getenv('ANODEH_KEYSTORE')) {
+                storeFile file(System.getenv('ANODEH_KEYSTORE'))
+                storePassword System.getenv('ANODEH_KEYSTORE_PASS')
+                keyAlias System.getenv('ANODEH_KEY_ALIAS')
+                keyPassword System.getenv('ANODEH_KEY_PASS')
+            }
+        }
+    }`);
+    gr = gr.replace(/buildTypes\s*\{\s*release\s*\{/, m => m + `
+            if (System.getenv('ANODEH_KEYSTORE')) signingConfig signingConfigs.release`);
+    gr = gr.replace(/versionCode\s+\d+/, "versionCode((System.getenv('ANODEH_VERSION_CODE') ?: '1') as Integer)");
+    gr = gr.replace(/versionName\s+"[^"]*"/, "versionName(System.getenv('ANODEH_VERSION_NAME') ?: '1.0')");
+    fs.writeFileSync(bgp, gr);
+  }
+}
 console.log('AnodeH native code and permissions added.');
