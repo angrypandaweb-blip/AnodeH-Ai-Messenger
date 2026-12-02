@@ -245,6 +245,60 @@ public class AnodehNativePlugin extends Plugin {
         }).start();
     }
 
+    /* ---------- SOS readiness: which phone settings still block alarms ---------- */
+    @PluginMethod
+    public void sosStatus(PluginCall call) {
+        Context ctx = getContext();
+        AnodehMessagingService.ensureMsgChannels(ctx);
+        android.app.NotificationManager nm = (android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        JSObject r = new JSObject();
+        boolean notif = androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled();
+        boolean sos = true;
+        if (Build.VERSION.SDK_INT >= 26) {
+            android.app.NotificationChannel ch = nm.getNotificationChannel(AnodehMessagingService.SOS_CHANNEL);
+            sos = ch != null && ch.getImportance() >= android.app.NotificationManager.IMPORTANCE_HIGH;
+        }
+        boolean full = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent();
+        boolean battery = true;
+        if (Build.VERSION.SDK_INT >= 23) {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            battery = pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+        }
+        r.put("notifications", notif);
+        r.put("sos", notif && sos);
+        r.put("fullScreen", full);
+        r.put("battery", battery);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void openSetting(PluginCall call) {
+        Context ctx = getContext();
+        String which = call.getString("which", "");
+        String pkg = ctx.getPackageName();
+        Intent i;
+        if ("notifications".equals(which) && Build.VERSION.SDK_INT >= 26) {
+            i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg);
+        } else if ("sos".equals(which) && Build.VERSION.SDK_INT >= 26) {
+            AnodehMessagingService.ensureMsgChannels(ctx);
+            i = new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, pkg)
+                    .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, AnodehMessagingService.SOS_CHANNEL);
+        } else if ("fullScreen".equals(which) && Build.VERSION.SDK_INT >= 34) {
+            i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + pkg));
+        } else {
+            // Battery: the app's info page, where "Battery → Unrestricted" is
+            i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { ctx.startActivity(i); }
+        catch (Exception e) {
+            Intent d = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { ctx.startActivity(d); } catch (Exception ignored) { }
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void openUrl(PluginCall call) {
         String url = call.getString("url");
