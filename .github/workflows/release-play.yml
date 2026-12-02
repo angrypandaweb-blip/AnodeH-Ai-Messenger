@@ -1,0 +1,53 @@
+name: Build for Google Play
+# Run by hand: Actions → "Build for Google Play" → Run workflow.
+# Makes a signed app-release.aab to upload to Play Console.
+on:
+  workflow_dispatch:
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check the upload key secrets are set
+        env:
+          K: ${{ secrets.ANODEH_UPLOAD_KEYSTORE_B64 }}
+          P: ${{ secrets.ANODEH_KEYSTORE_PASS }}
+        run: |
+          if [ -z "$K" ] || [ -z "$P" ]; then
+            echo "::error::Add the secrets ANODEH_UPLOAD_KEYSTORE_B64, ANODEH_KEYSTORE_PASS, ANODEH_KEY_ALIAS and ANODEH_KEY_PASS in Settings → Secrets and variables → Actions"
+            exit 1
+          fi
+      - run: npm install
+      - run: npm run setup
+        env:
+          ANODEH_WA: '0'
+      - name: Put the upload key in place
+        env:
+          K: ${{ secrets.ANODEH_UPLOAD_KEYSTORE_B64 }}
+        run: echo "$K" | base64 -d > "$RUNNER_TEMP/upload.jks"
+      - name: Build signed app bundle
+        working-directory: android
+        env:
+          ANODEH_KEYSTORE: ${{ runner.temp }}/upload.jks
+          ANODEH_KEYSTORE_PASS: ${{ secrets.ANODEH_KEYSTORE_PASS }}
+          ANODEH_KEY_ALIAS: ${{ secrets.ANODEH_KEY_ALIAS }}
+          ANODEH_KEY_PASS: ${{ secrets.ANODEH_KEY_PASS }}
+          ANODEH_VERSION_CODE: ${{ github.run_number }}
+          ANODEH_VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew bundleRelease --no-daemon
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnodeH-for-Google-Play
+          path: android/app/build/outputs/bundle/release/app-release.aab
