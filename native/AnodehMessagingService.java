@@ -27,7 +27,7 @@ public class AnodehMessagingService extends FirebaseMessagingService {
     public static final String CHANNEL = "anodeh_calls_v1";
     public static final int NOTIF_ID = 7001;
     public static final String MSG_CHANNEL = "anodeh_messages_v1";
-    public static final String SOS_CHANNEL = "anodeh_sos_alarm_v1";
+    public static final String SOS_CHANNEL = "anodeh_sos_siren_v2";
     public static final int SOS_ID = 7002;
     static final Map<String, List<String[]>> history = new HashMap<>(); // chatId → recent lines for the notification
 
@@ -80,10 +80,11 @@ public class AnodehMessagingService extends FirebaseMessagingService {
             ch.setShowBadge(true);
             nm.createNotificationChannel(ch);
         }
+        if (nm.getNotificationChannel("anodeh_sos_alarm_v1") != null) nm.deleteNotificationChannel("anodeh_sos_alarm_v1");
         if (nm.getNotificationChannel(SOS_CHANNEL) == null) {
             NotificationChannel ch = new NotificationChannel(SOS_CHANNEL, "SOS emergency alarm", NotificationManager.IMPORTANCE_HIGH);
             ch.setDescription("Loud alarm when someone sends you an SOS");
-            ch.setSound(alarmUri(), new AudioAttributes.Builder()
+            ch.setSound(sirenUri(ctx), new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
@@ -93,6 +94,13 @@ public class AnodehMessagingService extends FirebaseMessagingService {
             ch.setBypassDnd(true);
             nm.createNotificationChannel(ch);
         }
+    }
+
+    /** The built-in AnodeH emergency siren (res/raw/sos_siren.ogg), or the phone's alarm sound if it is missing. */
+    static Uri sirenUri(android.content.Context ctx) {
+        int id = ctx.getResources().getIdentifier("sos_siren", "raw", ctx.getPackageName());
+        if (id != 0) return Uri.parse("android.resource://" + ctx.getPackageName() + "/" + id);
+        return alarmUri();
     }
 
     static Uri alarmUri() {
@@ -134,7 +142,7 @@ public class AnodehMessagingService extends FirebaseMessagingService {
                 .setColor(0xFFC62828).setColorized(true)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setSound(alarmUri(), AudioManager.STREAM_ALARM)
+                .setSound(sirenUri(this), AudioManager.STREAM_ALARM)
                 .setVibrate(new long[]{0, 900, 200, 900, 200, 900, 200, 900})
                 .setFullScreenIntent(pi, true)
                 .setContentIntent(pi)
