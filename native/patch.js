@@ -52,6 +52,11 @@ if (process.env.ANODEH_WA === '1' && !xml.includes('AnodehWhatsAppListener')) {
         </service>
     </application>`);
 }
+// No advertising ID: make sure no library sneaks the AD_ID permission in (Play "Advertising ID" declaration = No)
+if (!xml.includes('permission.AD_ID')) {
+  if (!xml.includes('xmlns:tools=')) xml = xml.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ');
+  xml = xml.replace('</manifest>', '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />\n</manifest>');
+}
 fs.writeFileSync(mf, xml);
 // Firebase push (incoming-call ringing): config file + library
 const gs = path.join(root, 'google-services.json');

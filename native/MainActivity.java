@@ -40,8 +40,10 @@ public class MainActivity extends BridgeActivity {
 
         handleAuthLink(getIntent());
         handleCall(getIntent());
+        handleOpen(getIntent());
         handleShare(getIntent());
         AnodehMessagingService.ensureChannel(this);
+        AnodehMessagingService.ensureMsgChannels(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 41);
         }
@@ -72,7 +74,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    public void onResume() { super.onResume(); inForeground = true; }
+    public void onResume() { super.onResume(); inForeground = true; AnodehMessagingService.clearMessages(this); }
 
     @Override
     public void onPause() { super.onPause(); inForeground = false; }
@@ -94,7 +96,26 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         handleAuthLink(intent);
         handleCall(intent);
+        handleOpen(intent);
         handleShare(intent);
+    }
+
+    /** Tapped a message or SOS pop-up: open that chat. SOS also wakes the screen over the lock screen; the app keeps the alarm going until someone responds. */
+    private void handleOpen(Intent intent) {
+        if (intent == null) return;
+        String act = intent.getAction();
+        boolean sos = "anodeh.SOS".equals(act);
+        if (!sos && !"anodeh.OPEN".equals(act)) return;
+        if (sos) {
+            ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(AnodehMessagingService.SOS_ID);
+            if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
+        }
+        String id = intent.getStringExtra("chatId");
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        if (id == null || !id.matches("[A-Za-z0-9_-]+")) return;
+        final String js = "(function(i){if(window.__anodehOpenChat)window.__anodehOpenChat(i);else window.__anodehPendingChat=i;})('" + id + "')";
+        WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+        if (wv != null) { wv.postDelayed(() -> wv.evaluateJavascript(js, null), 700); wv.postDelayed(() -> wv.evaluateJavascript(js, null), 3000); }
     }
 
     /** "Share" from other apps or Chrome: text, links, photos, videos and files. */

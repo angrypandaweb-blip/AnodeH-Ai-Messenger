@@ -45,6 +45,41 @@ public class AnodehNativePlugin extends Plugin {
         self = this;
     }
 
+    /* ---------- SOS alarm: fixed alarm sound, full alarm volume, works on silent ---------- */
+    private android.media.MediaPlayer sosPlayer;
+
+    @PluginMethod
+    public void sosAlarm(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Context ctx = getContext();
+        ((android.app.NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(AnodehMessagingService.SOS_ID);
+        android.content.SharedPreferences sp = ctx.getSharedPreferences("anodeh", Context.MODE_PRIVATE);
+        if (on) {
+            if (sosPlayer == null) {
+                AnodehMessagingService.maxAlarmVolume(ctx);
+                try {
+                    sosPlayer = new android.media.MediaPlayer();
+                    sosPlayer.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                    sosPlayer.setDataSource(ctx, AnodehMessagingService.alarmUri());
+                    sosPlayer.setLooping(true);
+                    sosPlayer.prepare();
+                    sosPlayer.start();
+                } catch (Exception e) { try { if (sosPlayer != null) sosPlayer.release(); } catch (Exception ignored) { } sosPlayer = null; }
+            }
+        } else {
+            try { if (sosPlayer != null) { sosPlayer.stop(); sosPlayer.release(); } } catch (Exception ignored) { }
+            sosPlayer = null;
+            int prev = sp.getInt("sosPrevVol", -1);
+            if (prev >= 0) {
+                try { audio.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0); } catch (Exception ignored) { }
+                sp.edit().remove("sosPrevVol").apply();
+            }
+        }
+        call.resolve();
+    }
+
     /* ---------- WhatsApp inbox (from WhatsApp notifications) ---------- */
     static void emitWa(org.json.JSONObject o) {
         AnodehNativePlugin p = self;
