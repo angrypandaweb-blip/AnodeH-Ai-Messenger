@@ -5,6 +5,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: [normal, whatsapp]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,6 +19,8 @@ jobs:
           java-version: '21'
       - run: npm install
       - run: npm run setup
+        env:
+          ANODEH_WA: ${{ matrix.variant == 'whatsapp' && '1' || '0' }}
       - name: Build APK
         working-directory: android
         run: |
@@ -23,5 +28,5 @@ jobs:
           ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: AnodeH-app
+          name: ${{ matrix.variant == 'whatsapp' && 'AnodeH-app-WhatsApp' || 'AnodeH-app' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
