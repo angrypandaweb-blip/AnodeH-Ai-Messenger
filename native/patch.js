@@ -45,7 +45,8 @@ if (!xml.includes('AnodehMessagingService')) {
         </service>
     </application>`);
 }
-if (!xml.includes('AnodehWhatsAppListener')) {
+// WhatsApp inbox: only when ANODEH_WA=1 (Play Protect blocks normal APK installs of apps that read notifications)
+if (process.env.ANODEH_WA === '1' && !xml.includes('AnodehWhatsAppListener')) {
   xml = xml.replace('</application>', `    <service android:name=".AnodehWhatsAppListener" android:label="AnodeH WhatsApp inbox" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>

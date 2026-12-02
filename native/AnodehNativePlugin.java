@@ -55,7 +55,13 @@ public class AnodehNativePlugin extends Plugin {
     @PluginMethod
     public void waStatus(PluginCall call) {
         JSObject r = new JSObject();
-        r.put("enabled", AnodehWhatsAppListener.enabled(getContext()));
+        boolean available = false;
+        try {
+            getContext().getPackageManager().getServiceInfo(new android.content.ComponentName(getContext(), AnodehWhatsAppListener.class), 0);
+            available = true;
+        } catch (Exception ignored) { }
+        r.put("available", available);
+        r.put("enabled", available && AnodehWhatsAppListener.enabled(getContext()));
         call.resolve(r);
     }
 
