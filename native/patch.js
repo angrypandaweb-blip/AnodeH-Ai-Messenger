@@ -5,33 +5,9 @@ const javaDir = path.join(root, 'android/app/src/main/java/com/anodeh/messenger'
 if (!fs.existsSync(path.join(root, 'android'))) { console.error('Run "npx cap add android" first.'); process.exit(1); }
 fs.mkdirSync(javaDir, { recursive: true });
 for (const f of ['MainActivity.java', 'AnodehNativePlugin.java', 'AnodehMessagingService.java', 'AnodehWhatsAppListener.java']) fs.copyFileSync(path.join(__dirname, f), path.join(javaDir, f));
-// SOS emergency siren sound: made here during the build (wail + yelp), so no sound file needs uploading
-{
-  const raw = path.join(root, 'android/app/src/main/res/raw'); fs.mkdirSync(raw, { recursive: true });
-  for (const f of ['sos_siren.ogg', 'sos_siren.wav']) { try { fs.unlinkSync(path.join(raw, f)); } catch (e) {} }
-  const ogg = path.join(__dirname, 'sos_siren.ogg');
-  if (fs.existsSync(ogg)) fs.copyFileSync(ogg, path.join(raw, 'sos_siren.ogg'));
-  else {
-    const sr = 22050, seg = 3.2, n = Math.round(sr * seg);
-    const freqs = [];
-    const wail = () => { for (let i = 0; i < n; i++) { const t = i / sr, h = seg / 2; const x = t < h ? Math.pow(Math.sin((t / h) * Math.PI / 2), 1.2) : 1 - Math.pow((t - h) / h, 1.5); freqs.push(650 + 850 * x); } };
-    const yelp = () => { for (let i = 0; i < n; i++) { const p = ((i / sr) * 3.6) % 1; const x = p < 0.85 ? p / 0.85 : 1 - (p - 0.85) / 0.15; freqs.push(650 + 850 * x); } };
-    wail(); wail(); yelp(); yelp();
-    const N = freqs.length, buf = Buffer.alloc(44 + N * 2);
-    buf.write('RIFF', 0); buf.writeUInt32LE(36 + N * 2, 4); buf.write('WAVEfmt ', 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22);
-    buf.writeUInt32LE(sr, 24); buf.writeUInt32LE(sr * 2, 28); buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34); buf.write('data', 36); buf.writeUInt32LE(N * 2, 40);
-    let ph = 0, ph2 = 0; const fade = Math.round(0.015 * sr); const out = new Float32Array(N); let peak = 0;
-    for (let i = 0; i < N; i++) {
-      ph += 2 * Math.PI * freqs[i] / sr; ph2 += 2 * Math.PI * freqs[i] * 1.005 / sr;
-      let v = 0; for (const k of [1, 2, 3, 5, 7]) v += Math.sin(k * ph) / Math.pow(k, 1.1);
-      v = Math.tanh(1.8 * v) + 0.15 * Math.sin(ph2);
-      if (i < fade) v *= i / fade; if (i > N - fade) v *= (N - i) / fade;
-      out[i] = v; peak = Math.max(peak, Math.abs(v));
-    }
-    for (let i = 0; i < N; i++) buf.writeInt16LE(Math.round(out[i] / peak * 0.97 * 32767), 44 + i * 2);
-    fs.writeFileSync(path.join(raw, 'sos_siren.wav'), buf);
-  }
-}
+// SOS emergency siren sound
+{ const raw = path.join(root, 'android/app/src/main/res/raw'); fs.mkdirSync(raw, { recursive: true });
+  if (fs.existsSync(path.join(__dirname, 'sos_siren.ogg'))) fs.copyFileSync(path.join(__dirname, 'sos_siren.ogg'), path.join(raw, 'sos_siren.ogg')); }
 const mf = path.join(root, 'android/app/src/main/AndroidManifest.xml');
 let xml = fs.readFileSync(mf, 'utf8');
 const perms = ['USE_FULL_SCREEN_INTENT', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH_CONNECT', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'USE_BIOMETRIC', 'ACCESS_NETWORK_STATE'];
