@@ -3,6 +3,13 @@ package com.anodeh.messenger;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.util.Base64;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
 import android.content.pm.PackageManager;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -30,9 +37,67 @@ public class AnodehNativePlugin extends Plugin {
     private boolean wantSpeaker = false;
     private Object deviceListener;
 
+    private static volatile AnodehNativePlugin self;
+
     @Override
     public void load() {
         audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        self = this;
+    }
+
+    /* ---------- WhatsApp inbox (from WhatsApp notifications) ---------- */
+    static void emitWa(org.json.JSONObject o) {
+        AnodehNativePlugin p = self;
+        if (p == null) return;
+        try { p.notifyListeners("waMessage", JSObject.fromJSONObject(o)); } catch (Throwable ignored) { }
+    }
+
+    @PluginMethod
+    public void waStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("enabled", AnodehWhatsAppListener.enabled(getContext()));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void waSettings(PluginCall call) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            if (Build.VERSION.SDK_INT >= 30) {
+                Intent d = new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS);
+                d.putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        new android.content.ComponentName(getContext(), AnodehWhatsAppListener.class).flattenToString());
+                d.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { getContext().startActivity(d); call.resolve(); return; } catch (Exception ignored) { }
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("Could not open settings"); }
+    }
+
+    @PluginMethod
+    public void waList(PluginCall call) {
+        try {
+            JSObject r = new JSObject();
+            r.put("msgs", new com.getcapacitor.JSArray(AnodehWhatsAppListener.list(getContext())));
+            call.resolve(r);
+        } catch (Exception e) { call.reject("read failed"); }
+    }
+
+    @PluginMethod
+    public void waReply(PluginCall call) {
+        String chat = call.getString("chat"), text = call.getString("text");
+        if (chat == null || text == null || text.trim().isEmpty()) { call.reject("empty"); return; }
+        JSObject r = new JSObject();
+        r.put("result", AnodehWhatsAppListener.reply(getContext(), chat, text));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void waClear(PluginCall call) {
+        AnodehWhatsAppListener.clear(getContext());
+        call.resolve();
     }
 
     @PluginMethod
@@ -77,6 +142,66 @@ public class AnodehNativePlugin extends Plugin {
         } catch (Throwable e) {
             call.reject("Push not set up (google-services.json missing)");
         }
+    }
+
+    private static String safeName(String n) {
+        String s = n == null ? "file" : n.replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+        return s.isEmpty() ? "file" : (s.length() > 80 ? s.substring(s.length() - 80) : s);
+    }
+
+    /** Open a document from a chat in the phone's own app (PDF viewer, Word, Excel…). */
+    @PluginMethod
+    public void openFile(PluginCall call) {
+        String name = safeName(call.getString("name", "file"));
+        String mime = call.getString("mime", "application/octet-stream");
+        String data = call.getString("data");
+        if (data == null) { call.reject("no data"); return; }
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "anodeh-files");
+                dir.mkdirs();
+                File f = new File(dir, name);
+                try (FileOutputStream fo = new FileOutputStream(f)) { fo.write(Base64.decode(data, Base64.DEFAULT)); }
+                Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+                Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                Intent chooser = Intent.createChooser(view, "Open " + name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContext().startActivity(chooser);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("No app on this phone can open this file");
+            }
+        }).start();
+    }
+
+    /** Save a photo, video or document into the phone's Downloads folder. */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String name = safeName(call.getString("name", "file"));
+        String mime = call.getString("mime", "application/octet-stream");
+        String data = call.getString("data");
+        if (data == null) { call.reject("no data"); return; }
+        new Thread(() -> {
+            try {
+                byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/AnodeH");
+                    Uri u = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (u == null) throw new Exception("no space");
+                    try (OutputStream os = getContext().getContentResolver().openOutputStream(u)) { os.write(bytes); }
+                } else {
+                    File dir = new File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "AnodeH");
+                    dir.mkdirs();
+                    try (FileOutputStream fo = new FileOutputStream(new File(dir, name))) { fo.write(bytes); }
+                }
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Could not save the file");
+            }
+        }).start();
     }
 
     @PluginMethod

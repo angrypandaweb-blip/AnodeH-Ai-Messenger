@@ -4,7 +4,7 @@ const root = path.join(__dirname, '..');
 const javaDir = path.join(root, 'android/app/src/main/java/com/anodeh/messenger');
 if (!fs.existsSync(path.join(root, 'android'))) { console.error('Run "npx cap add android" first.'); process.exit(1); }
 fs.mkdirSync(javaDir, { recursive: true });
-for (const f of ['MainActivity.java', 'AnodehNativePlugin.java', 'AnodehMessagingService.java']) fs.copyFileSync(path.join(__dirname, f), path.join(javaDir, f));
+for (const f of ['MainActivity.java', 'AnodehNativePlugin.java', 'AnodehMessagingService.java', 'AnodehWhatsAppListener.java']) fs.copyFileSync(path.join(__dirname, f), path.join(javaDir, f));
 const mf = path.join(root, 'android/app/src/main/AndroidManifest.xml');
 let xml = fs.readFileSync(mf, 'utf8');
 const perms = ['USE_FULL_SCREEN_INTENT', 'RECORD_AUDIO', 'CAMERA', 'MODIFY_AUDIO_SETTINGS', 'BLUETOOTH_CONNECT', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS', 'VIBRATE', 'WAKE_LOCK', 'USE_BIOMETRIC', 'ACCESS_NETWORK_STATE'];
@@ -45,6 +45,12 @@ if (!xml.includes('AnodehMessagingService')) {
         </service>
     </application>`);
 }
+if (!xml.includes('AnodehWhatsAppListener')) {
+  xml = xml.replace('</application>', `    <service android:name=".AnodehWhatsAppListener" android:label="AnodeH WhatsApp inbox" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+    </application>`);
+}
 fs.writeFileSync(mf, xml);
 // Firebase push (incoming-call ringing): config file + library
 const gs = path.join(root, 'google-services.json');
@@ -55,6 +61,22 @@ let g = fs.readFileSync(bg, 'utf8');
 if (!g.includes('firebase-messaging')) {
   g = g.replace(/dependencies\s*\{/, "dependencies {\n    implementation platform('com.google.firebase:firebase-bom:33.7.0')\n    implementation 'com.google.firebase:firebase-messaging'\n");
   fs.writeFileSync(bg, g);
+}
+// File sharing for "open documents": make sure the FileProvider can share the app's cache folder
+const fp = path.join(root, 'android/app/src/main/res/xml/file_paths.xml');
+if (fs.existsSync(fp)) {
+  let x = fs.readFileSync(fp, 'utf8');
+  if (!x.includes('cache-path')) { x = x.replace('</paths>', '    <cache-path name="anodeh_cache" path="." />\n</paths>'); fs.writeFileSync(fp, x); }
+} else {
+  fs.mkdirSync(path.dirname(fp), { recursive: true });
+  fs.writeFileSync(fp, '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n    <cache-path name="anodeh_cache" path="." />\n</paths>\n');
+}
+if (!xml.includes('androidx.core.content.FileProvider')) {
+  xml = xml.replace('</application>', `    <provider android:name="androidx.core.content.FileProvider" android:authorities="\${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>`);
+  fs.writeFileSync(mf, xml);
 }
 // App icon (adaptive icon with background, foreground and themed monochrome layers)
 const icons = path.join(__dirname, 'icons');
